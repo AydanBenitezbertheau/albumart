@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Album Art Display Setup</title>
+<style>
+  :root { --bg:#f6f6f4; --fg:#161616; --muted:#666; --card:#fff; --accent:#1db954; --err:#c0392b; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#121212; --fg:#f2f2f2; --muted:#a0a0a0; --card:#1d1d1d; } }
+  * { box-sizing:border-box; }
+  body { margin:0; min-height:100vh; display:grid; place-items:center; padding:16px;
+         background:var(--bg); color:var(--fg); font:17px/1.5 system-ui, -apple-system, sans-serif; }
+  main { width:100%; max-width:380px; background:var(--card); border-radius:16px; padding:28px 24px; text-align:center;
+         box-shadow:0 1px 3px rgba(0,0,0,.12); }
+  h1 { font-size:22px; margin:0 0 8px; }
+  p { margin:0 0 20px; color:var(--muted); }
+  button { width:100%; border:0; border-radius:999px; padding:15px; font:600 17px system-ui, sans-serif;
+           background:var(--accent); color:#000; cursor:pointer; }
+  button:disabled { opacity:.6; }
+  .code { font:600 15px ui-monospace, monospace; letter-spacing:.1em; color:var(--fg); }
+  .err { color:var(--err); }
+</style>
+</head>
+<body>
+<main id="app"><h1>Album Art Display</h1><p>Loading…</p></main>
+<script>
+// ---------- Edit these ----------
+const CLIENT_ID = "b4f7d40711c041ce9c4ac1ca2e6be991";
+const REDIRECT_URI = "https://aydanbenitezbertheau.github.io/albumart/"; // must match the Spotify app exactly
+const RELAY_URL = "https://albumart-relay.YOUR_SUBDOMAIN.workers.dev";
+// --------------------------------
+const SCOPES = "user-read-currently-playing user-read-playback-state";
+const CODE_RE = /^[A-Z2-9]{8}$/;
+const app = document.getElementById("app");
+
+function render(title, text, opts = {}) {
+  app.innerHTML = "";
+  const h = document.createElement("h1"); h.textContent = title; app.appendChild(h);
+  const p = document.createElement("p"); p.textContent = text; if (opts.error) p.className = "err"; app.appendChild(p);
+  if (opts.code) { const c = document.createElement("p"); c.className = "code"; c.textContent = "Display " + opts.code; app.appendChild(c); }
+  if (opts.button) { const b = document.createElement("button"); b.textContent = opts.button.label; b.onclick = opts.button.onClick; app.appendChild(b); }
+}
+
+function store(k, v) { try { sessionStorage.setItem(k, v); } catch (e) {} }
+function load(k) { try { return sessionStorage.getItem(k); } catch (e) { return null; } }
+
+function base64url(bytes) {
+  return btoa(String.fromCharCode(...new Uint8Array(bytes))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+async function startLogin(device) {
+  const verifier = base64url(crypto.getRandomValues(new Uint8Array(48)));
+  const challenge = base64url(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier)));
+  store("verifier", verifier);
+  store("device", device);
+  const q = new URLSearchParams({
+    response_type: "code", client_id: CLIENT_ID, scope: SCOPES, redirect_uri: REDIRECT_URI,
+    code_challenge_method: "S256", code_challenge: challenge, state: device,
+  });
+  location.href = "https://accounts.spotify.com/authorize?" + q;
+}
+
+async function finishLogin(code, state) {
+  const verifier = load("verifier");
+  const device = load("device");
+  history.replaceState(null, "", REDIRECT_URI);
+  if (!verifier || device !== state || !CODE_RE.test(state)) {
+    render("Try again", "This login didn't start from your display's QR code. Scan the code on the screen again.", { error: true });
+    return;
+  }
+  render("Linking…", "Connecting your Spotify to the display.", { code: device });
+
+  const tokenRes = await fetch("https://accounts.spotify.com/api/token", {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ grant_type: "authorization_code", code, redirect_uri: REDIRECT_URI,
+                                client_id: CLIENT_ID, code_verifier: verifier }),
+  });
+  if (!tokenRes.ok) {
+    render("Spotify said no", "Spotify didn't accept the login. Ask whoever gave you the display to add your Spotify email to the app.", { error: true });
+    return;
+  }
+  const tokens = await tokenRes.json();
+
+  const relayRes = await fetch(RELAY_URL + "/pair/" + device, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ refresh_token: tokens.refresh_token }),
+  });
+  try { sessionStorage.clear(); } catch (e) {}
+  if (!relayRes.ok) {
+    render("Almost", "The display's code has expired. Unplug it, plug it back in, and scan the new QR code.", { error: true });
+    return;
+  }
+  render("You're set", "Your display will show what you're playing within a minute. You can close this page.");
+}
+
+(async () => {
+  const params = new URLSearchParams(location.search);
+  try {
+    if (params.get("error")) {
+      history.replaceState(null, "", REDIRECT_URI);
+      render("Login cancelled", "Scan the QR code on the display to try again.", { error: true });
+    } else if (params.get("code") && params.get("state")) {
+      await finishLogin(params.get("code"), params.get("state"));
+    } else if (CODE_RE.test(params.get("d") || "")) {
+      const device = params.get("d");
+      render("Album Art Display", "Log in with your Spotify account so the display can show what you're playing.", {
+        code: device, button: { label: "Log in with Spotify", onClick: (e) => { e.target.disabled = true; startLogin(device); } },
+      });
+    } else {
+      render("Album Art Display", "Scan the QR code on your display to start.");
+    }
+  } catch (e) {
+    render("Something went wrong", "Check your connection and scan the QR code again.", { error: true });
+  }
+})();
+</script>
+</body>
+</html>
