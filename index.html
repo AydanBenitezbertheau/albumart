@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Album Art Display Setup</title>
+<title>Pixel Sleeve Setup</title>
 <style>
   :root { --bg:#f6f6f4; --fg:#161616; --muted:#666; --card:#fff; --accent:#1db954; --err:#c0392b; }
   @media (prefers-color-scheme: dark) { :root { --bg:#121212; --fg:#f2f2f2; --muted:#a0a0a0; --card:#1d1d1d; } }
@@ -22,14 +22,14 @@
 </style>
 </head>
 <body>
-<main id="app"><h1>Album Art Display</h1><p>Loading…</p></main>
+<main id="app"><h1>Pixel Sleeve</h1><p>Loading…</p></main>
 <script>
 // ---------- Edit these ----------
 const CLIENT_ID = "b4f7d40711c041ce9c4ac1ca2e6be991";
 const REDIRECT_URI = "https://aydanbenitezbertheau.github.io/albumart/"; // must match the Spotify app exactly
 const RELAY_URL = "https://albumart-relay.aydanb-b.workers.dev";
 // --------------------------------
-const SCOPES = "user-read-currently-playing user-read-playback-state";
+const SCOPES = "user-read-currently-playing user-read-playback-state user-read-recently-played";
 const CODE_RE = /^[A-Z2-9]{8}$/;
 const app = document.getElementById("app");
 
@@ -105,11 +105,11 @@ async function finishLogin(code, state) {
       await finishLogin(params.get("code"), params.get("state"));
     } else if (CODE_RE.test(params.get("d") || "")) {
       const device = params.get("d");
-      render("Album Art Display", "Log in with your Spotify account so the display can show what you're playing.", {
+      render("Pixel Sleeve", "Log in with your Spotify account so the display can show what you're playing.", {
         code: device, button: { label: "Log in with Spotify", onClick: (e) => { e.target.disabled = true; startLogin(device); } },
       });
     } else {
-      render("Album Art Display", "Scan the QR code on your display to start.");
+      render("Pixel Sleeve", "Scan the QR code on your display to start.");
     }
   } catch (e) {
     render("Something went wrong", "Check your connection and scan the QR code again.", { error: true });
